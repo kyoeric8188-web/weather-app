@@ -11,7 +11,12 @@ from typing import Any
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
-DB_PATH = Path(os.environ.get("WEATHER_DB_PATH", str(DATA_DIR / "weather_portal.db")))
+DEFAULT_DB_PATH = (
+    Path("/tmp/weather_portal.db")
+    if os.environ.get("VERCEL")
+    else DATA_DIR / "weather_portal.db"
+)
+DB_PATH = Path(os.environ.get("WEATHER_DB_PATH", str(DEFAULT_DB_PATH)))
 
 
 def utc_now_iso() -> str:
@@ -383,3 +388,4 @@ def get_overview_data(conn: sqlite3.Connection) -> dict[str, Any]:
         "holidays": [dict(r) for r in holidays],
         "ingestion_runs": [dict(r) for r in runs],
     }
+

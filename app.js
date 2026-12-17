@@ -261,7 +261,10 @@
         const health = await healthRes.json();
         if (health && health.status === "ok") {
           state.backendMode = "backend-sqlite";
-          els.backendModeBadge.textContent = "Backend API + SQLite 연결됨";
+          els.backendModeBadge.textContent =
+            health.mode === "vercel-python-sqlite"
+              ? "Vercel Python API + SQLite 연결됨"
+              : "Backend API + SQLite 연결됨";
           els.backendModeBadge.classList.remove("snapshot-mode");
           els.ingestNowBtn.classList.remove("hidden");
           await refreshOverviewFromBackend();

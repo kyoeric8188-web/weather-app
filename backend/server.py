@@ -227,7 +227,7 @@ class WeatherRequestHandler(BaseHTTPRequestHandler):
     def serve_static(self, req_path: str) -> None:
         rel = req_path.lstrip("/") or "index.html"
         # Block access to backend source, git metadata, or raw sqlite files
-        blocked_prefixes = ("backend/", ".git", ".github/", "data/weather_portal.db")
+        blocked_prefixes = ("api/", "backend/", ".git", ".github/", "data/weather_portal.db")
         if any(rel.startswith(p) for p in blocked_prefixes) or rel.endswith((".py", ".db", ".db-wal", ".db-shm")):
             self.send_json(403, {"error": "Forbidden"})
             return
@@ -287,3 +287,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

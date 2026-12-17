@@ -309,11 +309,99 @@ def export_static_snapshot() -> Path:
         "overview": overview,
         "city_payloads": preset_payloads,
     }
-    SNAPSHOT_JSON_PATH.write_text(
-        json.dumps(snapshot_doc, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    try:
+        SNAPSHOT_JSON_PATH.write_text(
+            json.dumps(snapshot_doc, ensure_ascii=False),
+            encoding="utf-8",
+        )
+    except OSError:
+        pass
     return SNAPSHOT_JSON_PATH
+
+
+def ensure_db_ready() -> None:
+    """Initialize SQLite and quickly seed from data/snapshot.json if empty (fast cold start)."""
+    db.init_db()
+    with db.get_connection() as conn:
+        cnt = conn.execute("SELECT COUNT(*) FROM weather_snapshots").fetchone()[0]
+        if cnt > 0:
+            return
+        if not SNAPSHOT_JSON_PATH.is_file():
+            return
+        try:
+            doc = json.loads(SNAPSHOT_JSON_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            return
+
+        overview = doc.get("overview") or {}
+        city_payloads = doc.get("city_payloads") or {}
+        for c in overview.get("cities") or []:
+            name = c.get("name")
+            if not name:
+                continue
+            loc_id = db.upsert_location(
+                conn,
+                name=name,
+                lat=float(c["lat"]),
+                lon=float(c["lon"]),
+                country_code=c.get("country_code"),
+                elevation=c.get("elevation"),
+                is_preset=bool(c.get("is_preset")),
+            )
+            payload_doc = city_payloads.get(name) or {}
+            payload = {
+                "weather": payload_doc.get("weather"),
+                "air": payload_doc.get("air"),
+                "temp_diff_yesterday": payload_doc.get("temp_diff_yesterday"),
+                "elevation": c.get("elevation"),
+            }
+            if payload["weather"]:
+                db.insert_weather_snapshot(
+                    conn,
+                    loc_id,
+                    {
+                        "temperature_c": c.get("temperature_c"),
+                        "apparent_c": c.get("apparent_c"),
+                        "temp_diff_yesterday": c.get("temp_diff_yesterday"),
+                        "humidity": c.get("humidity"),
+                        "wind_speed": c.get("wind_speed"),
+                        "precipitation": c.get("precipitation"),
+                        "weather_code": c.get("weather_code"),
+                        "is_day": c.get("is_day"),
+                        "pm10": c.get("pm10"),
+                        "pm25": c.get("pm25"),
+                        "ozone": c.get("ozone"),
+                        "no2": c.get("no2"),
+                        "aqi_eu": c.get("aqi_eu"),
+                        "uv_max": c.get("uv_max"),
+                    },
+                    payload,
+                )
+        eqs = overview.get("earthquakes") or []
+        if eqs:
+            db.upsert_earthquakes(conn, eqs)
+        by_cc: dict[str, list[dict[str, Any]]] = {}
+        for h in overview.get("holidays") or []:
+            cc = h.get("country_code")
+            if cc:
+                by_cc.setdefault(cc, []).append(
+                    {
+                        "date": h.get("holiday_date", ""),
+                        "local_name": h.get("local_name", ""),
+                        "name": h.get("name", ""),
+                    }
+                )
+        for cc, items in by_cc.items():
+            db.replace_country_holidays(conn, cc, items)
+        db.record_ingestion_run(
+            conn,
+            trigger_type="snapshot-seed",
+            started_at=doc.get("generated_at") or db.utc_now_iso(),
+            finished_at=db.utc_now_iso(),
+            records_written=len(overview.get("cities") or []) + len(eqs),
+            status="success",
+            notes="Seeded SQLite from bundled data/snapshot.json",
+        )
 
 
 def run_full_ingestion(trigger_type: str = "manual") -> dict[str, Any]:
@@ -389,3 +477,4 @@ def search_cities_remote(query: str) -> list[dict[str, Any]]:
 if __name__ == "__main__":
     result = run_full_ingestion(trigger_type="cli")
     print(json.dumps(result, ensure_ascii=False, indent=2))
+
