@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>내 위치 날씨 — Location Weather App</title>
+  <title>위치 기반 공공 데이터 · 날씨 포털</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body class="theme-clear-day">
@@ -19,8 +19,8 @@
       <div class="brand">
         <span class="brand-icon" aria-hidden="true">⛅</span>
         <div>
-          <h1>오늘의 위치 날씨</h1>
-          <p class="subtitle">HTML · CSS · JS Geolocation Weather</p>
+          <h1>위치 기반 기상·공공 데이터 포털</h1>
+          <p class="subtitle">Backend SQLite Ingestion · Keyless Open Data · Geolocation</p>
         </div>
       </div>
 
@@ -50,6 +50,20 @@
       </div>
     </header>
 
+    <!-- Backend Data Pipeline Status Bar -->
+    <section class="pipeline-bar glass-card" aria-label="백엔드 데이터 파이프라인 상태">
+      <div class="pipeline-left">
+        <span id="backendModeBadge" class="mode-pill">백엔드 연결 확인 중...</span>
+        <span id="dbStatsText" class="muted small">저장소 통계 로딩 중...</span>
+      </div>
+      <div class="pipeline-right">
+        <span id="lastIngestText" class="muted small">최근 적재: —</span>
+        <button type="button" id="ingestNowBtn" class="btn btn-accent">
+          데이터 수집·적재 실행
+        </button>
+      </div>
+    </section>
+
     <!-- Status / Alert Banner -->
     <section id="statusBanner" class="status-banner glass-card hidden" role="status" aria-live="polite">
       <span id="statusIcon" class="status-icon">📍</span>
@@ -70,7 +84,7 @@
     <!-- Loading Skeleton -->
     <section id="loadingState" class="loading-card glass-card hidden">
       <div class="spinner"></div>
-      <p id="loadingMessage">위치 정보와 기상 데이터를 가져오는 중입니다...</p>
+      <p id="loadingMessage">백엔드 저장소 및 공식 API에서 데이터를 불러오는 중입니다...</p>
     </section>
 
     <!-- Weather Dashboard -->
@@ -80,10 +94,11 @@
         <div class="hero-location">
           <div class="location-heading">
             <span class="pin-badge" id="sourceBadge">GPS 내 위치</span>
+            <span class="cache-badge" id="cacheBadge">DB 적재</span>
             <h2 id="locationName">—</h2>
           </div>
-          <p id="locationMeta" class="muted">위도 — · 경도 —</p>
-          <p id="updatedAt" class="muted small">업데이트: —</p>
+          <p id="locationMeta" class="muted">위도 — · 경도 — · 해발 — m</p>
+          <p id="updatedAt" class="muted small">수집 시각: —</p>
         </div>
 
         <div class="hero-main">
@@ -95,6 +110,7 @@
             </div>
             <p id="weatherDesc" class="weather-desc">—</p>
             <p id="tempRange" class="temp-range">체감 — · 최고 — / 최저 —</p>
+            <p id="yesterdayDiff" class="diff-pill">—</p>
           </div>
         </div>
       </section>
@@ -126,13 +142,14 @@
         </article>
 
         <article class="metric-card glass-card">
-          <span class="metric-label">대기질 (미세먼지)</span>
+          <span class="metric-label">대기질 (CAMS / Open-Meteo)</span>
           <strong id="metricAir" class="metric-value">--</strong>
           <span id="metricAirSub" class="metric-sub">PM10 — / PM2.5 —</span>
+          <span id="metricAirExtra" class="metric-sub">O₃ — · NO₂ — · EU AQI —</span>
         </article>
 
         <article class="metric-card glass-card">
-          <span class="metric-label">일출 · 일몰</span>
+          <span class="metric-label">일출 · 일몰 · 기압</span>
           <strong id="metricSun" class="metric-value">--:-- / --:--</strong>
           <span id="metricPressure" class="metric-sub">기압 — hPa</span>
         </article>
@@ -157,8 +174,65 @@
       </section>
     </div>
 
+    <!-- Backend Stored Overview: Tracked Cities Comparison -->
+    <section class="forecast-card glass-card" aria-label="백엔드 적재 도시 비교">
+      <div class="section-header">
+        <h3>백엔드 저장소 적재 도시 현황</h3>
+        <span class="muted small">카드를 클릭하면 해당 도시의 상세 날씨를 조회합니다</span>
+      </div>
+      <div id="trackedCitiesGrid" class="cities-grid">
+        <p class="muted small">적재된 도시 데이터를 불러오는 중...</p>
+      </div>
+    </section>
+
+    <!-- Official Open Data Grid: USGS Earthquakes & Public Holidays -->
+    <section class="two-col-grid">
+      <article class="forecast-card glass-card">
+        <div class="section-header">
+          <h3>USGS 실시간 지진 현황 (M4.5+)</h3>
+          <span class="muted small">미국 지질조사국 공식 피드</span>
+        </div>
+        <div id="earthquakeList" class="data-list">
+          <p class="muted small">지진 데이터를 불러오는 중...</p>
+        </div>
+      </article>
+
+      <article class="forecast-card glass-card">
+        <div class="section-header">
+          <h3>다가오는 공휴일 일정</h3>
+          <span class="muted small">Nager.Date 공공 휴일 데이터</span>
+        </div>
+        <div id="holidayList" class="data-list">
+          <p class="muted small">공휴일 데이터를 불러오는 중...</p>
+        </div>
+      </article>
+    </section>
+
+    <!-- Snapshot History & Ingestion Audit Log -->
+    <section class="two-col-grid">
+      <article class="forecast-card glass-card">
+        <div class="section-header">
+          <h3>선택 지역 DB 스냅샷 히스토리</h3>
+          <span class="muted small">SQLite 누적 관측 기록</span>
+        </div>
+        <div id="locationHistoryList" class="data-list">
+          <p class="muted small">지역을 선택하면 누적 스냅샷이 표시됩니다.</p>
+        </div>
+      </article>
+
+      <article class="forecast-card glass-card">
+        <div class="section-header">
+          <h3>백엔드 데이터 적재 실행 로그</h3>
+          <span class="muted small">수집 파이프라인 감사 이력</span>
+        </div>
+        <div id="ingestionLogList" class="data-list">
+          <p class="muted small">수집 로그를 불러오는 중...</p>
+        </div>
+      </article>
+    </section>
+
     <footer class="app-footer">
-      <span>기상 데이터: Open-Meteo · 대기질: Open-Meteo Air Quality · 위치: Browser Geolocation API</span>
+      <span>공식 오픈 데이터(No API Key): Open-Meteo Forecast &amp; Air Quality · USGS Earthquakes · Nager.Date Holidays · BigDataCloud</span>
     </footer>
   </main>
 
